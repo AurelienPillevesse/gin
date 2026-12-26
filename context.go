@@ -1018,7 +1018,16 @@ func (c *Context) ClientIP() string {
 
 	if trusted && c.engine.ForwardedByClientIP && c.engine.RemoteIPHeaders != nil {
 		for _, headerName := range c.engine.RemoteIPHeaders {
-			headerValue := strings.Join(c.Request.Header.Values(headerName), ",")
+			values := c.Request.Header.Values(headerName)
+			if len(values) == 0 {
+				continue
+			}
+			var headerValue string
+			if len(values) == 1 {
+				headerValue = values[0]
+			} else {
+				headerValue = strings.Join(values, ",")
+			}
 			ip, valid := c.engine.validateHeader(headerValue)
 			if valid {
 				return ip
@@ -1037,7 +1046,11 @@ func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
 	if ok && strings.HasPrefix(localAddr.Network(), "unix") {
 		return true, nil
 	}
-	remoteIP = net.ParseIP(c.RemoteIP())
+	ipStr := c.RemoteIP()
+	if ipStr == "" {
+		return false, nil
+	}
+	remoteIP = net.ParseIP(ipStr)
 	if remoteIP == nil {
 		return false, nil
 	}
@@ -1047,7 +1060,11 @@ func (c *Context) trustedProxy() (trusted bool, remoteIP net.IP) {
 
 // RemoteIP parses the IP from Request.RemoteAddr, normalizes and returns the IP (without the port).
 func (c *Context) RemoteIP() string {
-	ip, _, err := net.SplitHostPort(strings.TrimSpace(c.Request.RemoteAddr))
+	addr := strings.TrimSpace(c.Request.RemoteAddr)
+	if addr == "" {
+		return ""
+	}
+	ip, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return ""
 	}
