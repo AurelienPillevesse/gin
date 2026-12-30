@@ -215,7 +215,9 @@ type Engine struct {
 	// value to customize, or use a custom http.Server directly to disable it.
 	ReadHeaderTimeout time.Duration
 
-	// UseH2C enable h2c support.
+	// UseH2C enable h2c support. Run, RunUnix, RunFd and RunListener serve it
+	// through http.Server.Protocols (prior knowledge only); Handler keeps the
+	// x/net wrapper, including the HTTP/1.1 Upgrade mechanism, for custom servers.
 	UseH2C bool
 
 	// ContextWithFallback enable fallback Context.Deadline(), Context.Done(), Context.Err() and Context.Value() when Context.Request.Context() is not nil.
@@ -299,6 +301,18 @@ func (engine *Engine) Handler() http.Handler {
 	h2s := &http2.Server{} //nolint:staticcheck // kept for Engine.UseH2C until migrating to http.Server.Protocols
 	//nolint:staticcheck // kept for Engine.UseH2C until migrating to http.Server.Protocols
 	return h2c.NewHandler(engine, h2s)
+}
+
+// serverProtocols returns the protocols for the http.Server created by Run,
+// RunUnix and RunListener, or nil for the net/http defaults when UseH2C is off.
+func (engine *Engine) serverProtocols() *http.Protocols {
+	if !engine.UseH2C {
+		return nil
+	}
+	protocols := &http.Protocols{}
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+	return protocols
 }
 
 func (engine *Engine) allocateContext(maxParams uint16) *Context {
@@ -640,7 +654,8 @@ func (engine *Engine) Run(addr ...string) (err error) {
 	debugPrint("Listening and serving HTTP on %s\n", address)
 	server := &http.Server{ // #nosec G112
 		Addr:              address,
-		Handler:           engine.Handler(),
+		Handler:           engine,
+		Protocols:         engine.serverProtocols(),
 		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.ListenAndServe()
@@ -663,7 +678,7 @@ func (engine *Engine) RunTLS(addr, certFile, keyFile string) (err error) {
 
 	server := &http.Server{ // #nosec G112
 		Addr:              addr,
-		Handler:           engine.Handler(),
+		Handler:           engine,
 		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.ListenAndServeTLS(certFile, keyFile)
@@ -692,7 +707,8 @@ func (engine *Engine) RunUnix(file string) (err error) {
 	defer os.Remove(file)
 
 	server := &http.Server{ // #nosec G112
-		Handler:           engine.Handler(),
+		Handler:           engine,
+		Protocols:         engine.serverProtocols(),
 		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.Serve(listener)
@@ -738,7 +754,7 @@ func (engine *Engine) RunQUIC(addr, certFile, keyFile string) (err error) {
 		)
 	}
 
-	err = http3.ListenAndServeQUIC(addr, certFile, keyFile, engine.Handler())
+	err = http3.ListenAndServeQUIC(addr, certFile, keyFile, engine)
 	return err
 }
 
@@ -759,7 +775,8 @@ func (engine *Engine) RunListener(listener net.Listener) (err error) {
 	}
 
 	server := &http.Server{ // #nosec G112
-		Handler:           engine.Handler(),
+		Handler:           engine,
+		Protocols:         engine.serverProtocols(),
 		ReadHeaderTimeout: engine.getReadHeaderTimeout(),
 	}
 	err = server.Serve(listener)

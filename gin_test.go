@@ -134,6 +134,59 @@ func TestH2c(t *testing.T) {
 	assert.Equal(t, "<h1>Hello world</h1>", string(resp))
 }
 
+func TestH2cRunListener(t *testing.T) {
+	ln, err := net.Listen("tcp", localhostIP+":0")
+	require.NoError(t, err)
+	r := New()
+	r.UseH2C = true
+	r.GET("/", func(c *Context) {
+		c.String(200, c.Request.Proto)
+	})
+	serverDone := make(chan struct{})
+	go func() {
+		defer close(serverDone)
+		if err := r.RunListener(ln); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Log(err)
+		}
+	}()
+	defer func() {
+		ln.Close()
+		<-serverDone
+	}()
+
+	url := "http://" + ln.Addr().String() + "/"
+
+	// HTTP/2 cleartext with prior knowledge, through http.Server.Protocols.
+	protocols := &http.Protocols{}
+	protocols.SetUnencryptedHTTP2(true)
+	h2Client := &http.Client{Transport: &http.Transport{Protocols: protocols}}
+	res, err := h2Client.Get(url)
+	require.NoError(t, err)
+	resp, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	assert.Equal(t, 2, res.ProtoMajor)
+	assert.Equal(t, "HTTP/2.0", string(resp))
+
+	// HTTP/1.1 still works on the same listener.
+	res, err = http.Get(url)
+	require.NoError(t, err)
+	resp, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	assert.Equal(t, 1, res.ProtoMajor)
+	assert.Equal(t, "HTTP/1.1", string(resp))
+}
+
+func TestServerProtocols(t *testing.T) {
+	r := New()
+	assert.Nil(t, r.serverProtocols())
+	r.UseH2C = true
+	protocols := r.serverProtocols()
+	require.NotNil(t, protocols)
+	assert.True(t, protocols.HTTP1())
+	assert.True(t, protocols.UnencryptedHTTP2())
+	assert.False(t, protocols.HTTP2())
+}
+
 func TestLoadHTMLGlobTestMode(t *testing.T) {
 	ts := setupHTMLFiles(
 		t,
