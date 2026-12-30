@@ -5,6 +5,8 @@
 package gin
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,12 +20,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/gin-contrib/sse"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/gin-gonic/gin/internal/querybody"
 	"github.com/gin-gonic/gin/render"
@@ -1425,10 +1427,80 @@ func (c *Context) FileAttachment(filepath, filename string) {
 
 // SSEvent writes a Server-Sent Event into the body stream.
 func (c *Context) SSEvent(name string, message any) {
-	c.Render(-1, sse.Event{
-		Event: name,
-		Data:  message,
-	})
+	c.Status(-1)
+	header := c.Writer.Header()
+	header["Content-Type"] = sseContentType
+	if _, exist := header["Cache-Control"]; !exist {
+		header["Cache-Control"] = sseNoCache
+	}
+	if err := writeSSEvent(c.Writer, name, message); err != nil {
+		_ = c.Error(err)
+		c.Abort()
+	}
+}
+
+var (
+	sseContentType = []string{"text/event-stream;charset=utf-8"}
+	sseNoCache     = []string{"no-cache"}
+)
+
+// writeSSEvent writes one Server-Sent Event, with the same wire format
+// gin-contrib/sse produced: string and []byte data as-is, struct, slice and
+// map data as JSON, everything else through fmt.Sprint.
+func writeSSEvent(w io.Writer, event string, data any) error {
+	if len(event) > 0 {
+		_, _ = io.WriteString(w, "event:")
+		writeSSEEscaped(w, event, `\n`)
+		_, _ = io.WriteString(w, "\n")
+	}
+	_, _ = io.WriteString(w, "data:")
+	switch data := data.(type) {
+	case string:
+		writeSSEEscaped(w, data, "\ndata:")
+	case []byte:
+		if bytes.IndexAny(data, "\n\r") < 0 {
+			_, _ = w.Write(data)
+		} else {
+			writeSSEEscaped(w, string(data), "\ndata:")
+		}
+	default:
+		value := reflect.ValueOf(data)
+		kind := value.Kind()
+		if kind == reflect.Ptr {
+			kind = value.Elem().Kind()
+		}
+		switch kind {
+		case reflect.Struct, reflect.Slice, reflect.Map:
+			if err := json.NewEncoder(w).Encode(data); err != nil {
+				return err
+			}
+			_, _ = io.WriteString(w, "\n")
+			return nil
+		default:
+			writeSSEEscaped(w, fmt.Sprint(data), "\ndata:")
+		}
+	}
+	_, _ = io.WriteString(w, "\n\n")
+	return nil
+}
+
+// writeSSEEscaped writes s with each newline replaced by newline and each
+// carriage return by a literal \r, as the SSE wire format requires.
+func writeSSEEscaped(w io.Writer, s, newline string) {
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\n' && s[i] != '\r' {
+			continue
+		}
+		_, _ = io.WriteString(w, s[start:i])
+		if s[i] == '\n' {
+			_, _ = io.WriteString(w, newline)
+		} else {
+			_, _ = io.WriteString(w, `\r`)
+		}
+		start = i + 1
+	}
+	_, _ = io.WriteString(w, s[start:])
 }
 
 // Stream sends a streaming response and returns a boolean

@@ -27,7 +27,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gin-contrib/sse"
 	"github.com/gin-gonic/gin/binding"
 	"github.com/gin-gonic/gin/codec/json"
 	testdata "github.com/gin-gonic/gin/testdata/protoexample"
@@ -1749,10 +1748,7 @@ func TestContextRenderSSE(t *testing.T) {
 	c, _ := CreateTestContext(w)
 
 	c.SSEvent("float", 1.5)
-	c.Render(-1, sse.Event{
-		Id:   "123",
-		Data: "text",
-	})
+	c.SSEvent("", "text")
 	c.SSEvent("chat", H{
 		"foo": "bar",
 		"bar": "foo",
@@ -1762,11 +1758,41 @@ func TestContextRenderSSE(t *testing.T) {
 		t,
 		strings.ReplaceAll(w.Body.String(), " ", ""),
 		strings.ReplaceAll(
-			"event:float\ndata:1.5\n\nid:123\ndata:text\n\nevent:chat\ndata:{\"bar\":\"foo\",\"foo\":\"bar\"}\n\n",
+			"event:float\ndata:1.5\n\ndata:text\n\nevent:chat\ndata:{\"bar\":\"foo\",\"foo\":\"bar\"}\n\n",
 			" ",
 			"",
 		),
 	)
+}
+
+func TestContextRenderSSEDataTypes(t *testing.T) {
+	type payload struct {
+		Message string `json:"message"`
+	}
+	type named string
+	for _, tc := range []struct {
+		name    string
+		message any
+		want    string
+	}{
+		{"string", "hello", "event:string\ndata:hello\n\n"},
+		{"multiline", "line1\nline2\rline3", "event:multiline\ndata:line1\ndata:line2\\rline3\n\n"},
+		{"bytes", []byte("raw\nbytes"), "event:bytes\ndata:raw\ndata:bytes\n\n"},
+		{"struct", payload{"hi"}, "event:struct\ndata:{\"message\":\"hi\"}\n\n"},
+		{"slice", []string{"a", "b"}, "event:slice\ndata:[\"a\",\"b\"]\n\n"},
+		{"int", 42, "event:int\ndata:42\n\n"},
+		{"bool", true, "event:bool\ndata:true\n\n"},
+		{"nil", nil, "event:nil\ndata:<nil>\n\n"},
+		{"named", named("hi"), "event:named\ndata:hi\n\n"},
+		{"event\nname", "hi", "event:event\\nname\ndata:hi\n\n"},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := CreateTestContext(w)
+		c.SSEvent(tc.name, tc.message)
+		assert.Equal(t, tc.want, w.Body.String(), tc.name)
+		assert.Equal(t, "text/event-stream;charset=utf-8", w.Header().Get("Content-Type"))
+		assert.Equal(t, "no-cache", w.Header().Get("Cache-Control"))
+	}
 }
 
 func TestContextRenderFile(t *testing.T) {

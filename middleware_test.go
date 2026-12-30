@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-contrib/sse"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -240,10 +239,7 @@ func TestMiddlewareWrite(t *testing.T) {
 	router.GET("/", func(c *Context) {
 		c.JSON(http.StatusBadRequest, H{"foo": "bar"})
 	}, func(c *Context) {
-		c.Render(http.StatusBadRequest, sse.Event{
-			Event: "test",
-			Data:  "message",
-		})
+		c.SSEvent("test", "message")
 	})
 
 	w := PerformRequest(router, http.MethodGet, "/")
