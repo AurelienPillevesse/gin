@@ -36,7 +36,43 @@ func (jsonBinding) Bind(req *http.Request, obj any) error {
 	if req == nil || req.Body == nil {
 		return errInvalidRequest
 	}
+	if !EnableDecoderUseNumber && !EnableDecoderDisallowUnknownFields &&
+		req.ContentLength >= 0 && req.ContentLength <= maxJSONBindBody {
+		body, err := readRequestBody(req)
+		if err != nil {
+			return err
+		}
+		if err := json.API.Unmarshal(body, obj); err == nil {
+			return validate(obj)
+		}
+		// Fall back to the decoder so trailing data is still accepted and
+		// errors (including io.EOF for an empty body) match the decoder path.
+		return decodeJSON(bytes.NewReader(body), obj)
+	}
 	return decodeJSON(req.Body, obj)
+}
+
+// maxJSONBindBody bounds the bodies read fully into memory by Bind. Larger
+// or chunked bodies keep the streaming decoder path.
+const maxJSONBindBody = 1 << 20
+
+// readRequestBody reads req.Body into a slice preallocated to ContentLength.
+func readRequestBody(req *http.Request) ([]byte, error) {
+	// +1 so a body of exactly ContentLength does not grow on the EOF read.
+	body := make([]byte, 0, req.ContentLength+1)
+	for {
+		if len(body) == cap(body) {
+			body = append(body, 0)[:len(body)]
+		}
+		n, err := req.Body.Read(body[len(body):cap(body)])
+		body = body[:len(body)+n]
+		if err == io.EOF {
+			return body, nil
+		}
+		if err != nil {
+			return body, err
+		}
+	}
 }
 
 func (jsonBinding) BindBody(body []byte, obj any) error {
