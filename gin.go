@@ -779,6 +779,13 @@ func (engine *Engine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	engine.handleHTTPRequest(c)
 
+	if !engine.ContextWithFallback {
+		// Don't retain the finished request and writer in the pooled
+		// Context. With the fallback, libraries may still read the
+		// request context through c after the handler has returned.
+		c.Request = nil
+		c.writermem.ResponseWriter = nil
+	}
 	engine.pool.Put(c)
 }
 

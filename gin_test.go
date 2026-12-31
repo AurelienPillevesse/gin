@@ -682,6 +682,24 @@ func TestListOfRoutes(t *testing.T) {
 	})
 }
 
+func TestEngineServeHTTPClearsPooledContext(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		r := New()
+		r.ContextWithFallback = fallback
+		var got *Context
+		r.GET("/", func(c *Context) { got = c })
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		if fallback {
+			assert.Same(t, req, got.Request)
+			assert.NotNil(t, got.writermem.ResponseWriter)
+		} else {
+			assert.Nil(t, got.Request)
+			assert.Nil(t, got.writermem.ResponseWriter)
+		}
+	}
+}
+
 func TestEngineHandleContext(t *testing.T) {
 	r := New()
 	r.GET("/", func(c *Context) {
