@@ -542,6 +542,31 @@ func TestRenderData(t *testing.T) {
 	assert.Equal(t, "19", w.Header().Get("Content-Length"))
 }
 
+func TestRenderDataContentTypes(t *testing.T) {
+	for _, ct := range []string{
+		"application/octet-stream",
+		"text/plain",
+		"text/plain; charset=utf-8",
+		"application/json",
+		"application/json; charset=utf-8",
+		"text/html; charset=utf-8",
+		"image/png",
+		"",
+	} {
+		w := httptest.NewRecorder()
+		require.NoError(t, Data{ContentType: ct, Data: []byte("hello")}.Render(w), ct)
+		assert.Equal(t, []string{ct}, w.Header()["Content-Type"], ct)
+		assert.Equal(t, "5", w.Header().Get("Content-Length"), ct)
+		assert.Equal(t, "hello", w.Body.String(), ct)
+	}
+
+	// A Content-Type already set on the writer is kept.
+	w := httptest.NewRecorder()
+	w.Header().Set("Content-Type", "text/csv")
+	Data{ContentType: "text/plain"}.WriteContentType(w)
+	assert.Equal(t, "text/csv", w.Header().Get("Content-Type"))
+}
+
 func TestRenderDataContentLength(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		size, err := strconv.Atoi(r.URL.Query().Get("size"))
