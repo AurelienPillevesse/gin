@@ -908,6 +908,26 @@ func TestContextQuery(t *testing.T) {
 	assert.Empty(t, c.PostForm("foo"))
 }
 
+func TestContextQueryScanEquivalence(t *testing.T) {
+	raws := []string{"", "a=1", "a", "a=", "=v", "a=1&a=2", "a=1;b=2", "a=1&b=2;c=3&d=4",
+		"a=%zz&a=2", "%zz=1&a=2", "a+b=c+d", "a%20b=c%20d", "a=1&&b=2&", "a==1",
+		"%61=1", "a=%2", "a=+", "[]=1&[]=2", "a=1&a=%zz&a=3", ";a=1", "a=1;"}
+	for _, raw := range raws {
+		want, _ := url.ParseQuery(raw)
+		for _, key := range []string{"a", "b", "", "a b", "[]", "missing"} {
+			c, _ := CreateTestContext(httptest.NewRecorder())
+			c.Request = &http.Request{URL: &url.URL{RawQuery: raw}}
+			values, ok := c.GetQueryArray(key)
+			assert.Equal(t, want[key], values, "raw %q key %q", raw, key)
+			assert.Equal(t, want[key] != nil, ok, "raw %q key %q", raw, key)
+			assert.Nil(t, c.queryCache)
+			value, ok := c.GetQuery(key)
+			assert.Equal(t, want.Get(key), value, "raw %q key %q", raw, key)
+			assert.Equal(t, want[key] != nil, ok, "raw %q key %q", raw, key)
+		}
+	}
+}
+
 func TestContextInitQueryCache(t *testing.T) {
 	validURL, err := url.Parse(
 		"https://github.com/gin-gonic/gin/pull/3969?key=value&otherkey=othervalue",

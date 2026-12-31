@@ -557,10 +557,68 @@ func (c *Context) DefaultQuery(key, defaultValue string) string {
 //	("", false) == c.GetQuery("id")
 //	("", true) == c.GetQuery("lastname")
 func (c *Context) GetQuery(key string) (string, bool) {
+	if c.queryCache == nil {
+		if raw, ok := c.rawQuery(); ok {
+			value, _, ok := scanQuery(raw, key, false)
+			return value, ok
+		}
+	}
 	if values, ok := c.GetQueryArray(key); ok {
 		return values[0], ok
 	}
 	return "", false
+}
+
+// rawQuery returns the unparsed query string when scanning it for a single
+// key is cheaper than parsing it whole into queryCache. Long query strings
+// keep the cached parse, so repeated lookups stay bounded.
+func (c *Context) rawQuery() (string, bool) {
+	if c.Request == nil || c.Request.URL == nil {
+		return "", false
+	}
+	raw := c.Request.URL.RawQuery
+	return raw, len(raw) <= 512
+}
+
+// scanQuery finds key in a raw query string with url.ParseQuery semantics:
+// pairs are split on '&', a pair containing ';' is skipped, keys and values
+// are query-unescaped and a pair whose key or value fails to unescape is
+// skipped. With collect it returns every value, otherwise the first.
+func scanQuery(raw, key string, collect bool) (string, []string, bool) {
+	var values []string
+	for raw != "" {
+		var pair string
+		pair, raw, _ = strings.Cut(raw, "&")
+		if pair == "" || strings.Contains(pair, ";") {
+			continue
+		}
+		k, v, _ := strings.Cut(pair, "=")
+		if strings.ContainsAny(k, "%+") {
+			unescaped, err := url.QueryUnescape(k)
+			if err != nil {
+				continue
+			}
+			k = unescaped
+		}
+		if k != key {
+			continue
+		}
+		if strings.ContainsAny(v, "%+") {
+			unescaped, err := url.QueryUnescape(v)
+			if err != nil {
+				continue
+			}
+			v = unescaped
+		}
+		if !collect {
+			return v, nil, true
+		}
+		values = append(values, v)
+	}
+	if collect && values != nil {
+		return values[0], values, true
+	}
+	return "", nil, false
 }
 
 // QueryArray returns a slice of strings for a given query key.
@@ -583,6 +641,12 @@ func (c *Context) initQueryCache() {
 // GetQueryArray returns a slice of strings for a given query key, plus
 // a boolean value whether at least one value exists for the given key.
 func (c *Context) GetQueryArray(key string) (values []string, ok bool) {
+	if c.queryCache == nil {
+		if raw, ok := c.rawQuery(); ok {
+			_, values, ok = scanQuery(raw, key, true)
+			return values, ok
+		}
+	}
 	c.initQueryCache()
 	values, ok = c.queryCache[key]
 	return values, ok
