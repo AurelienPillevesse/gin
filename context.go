@@ -1235,12 +1235,105 @@ func (c *Context) SetCookieData(cookie *http.Cookie) {
 // If multiple cookies match the given name, only one cookie will
 // be returned.
 func (c *Context) Cookie(name string) (string, error) {
+	if val, err, ok := scanCookie(c.Request.Header["Cookie"], name); ok {
+		if err != nil {
+			return "", err
+		}
+		val, _ = url.QueryUnescape(val)
+		return val, nil
+	}
 	cookie, err := c.Request.Cookie(name)
 	if err != nil {
 		return "", err
 	}
 	val, _ := url.QueryUnescape(cookie.Value)
 	return val, nil
+}
+
+// scanCookie looks up name in the Cookie header lines without parsing every
+// cookie into an http.Cookie, which is what Request.Cookie does even though
+// only the first match is used. It reproduces the net/http parsing rules:
+// parts are split on ";", ASCII space around a part and around the name is
+// trimmed, a part whose name is not a valid token or whose value contains a
+// byte outside the cookie-value set is skipped, and a double-quoted value is
+// unquoted. The third result is false when the header holds more cookie
+// parts than the net/http limit, in which case the caller falls back to
+// Request.Cookie so the limit keeps applying.
+func scanCookie(lines []string, name string) (string, error, bool) {
+	if name == "" {
+		return "", http.ErrNoCookie, true
+	}
+	total := 0
+	for _, line := range lines {
+		total += len(line)
+	}
+	if total > 1024 {
+		parts := len(lines)
+		for _, line := range lines {
+			parts += strings.Count(line, ";")
+		}
+		if parts > 3000 {
+			return "", nil, false
+		}
+	}
+	for _, line := range lines {
+		for len(line) > 0 {
+			var part string
+			part, line, _ = strings.Cut(line, ";")
+			part = trimCookieSpace(part)
+			if part == "" {
+				continue
+			}
+			key, val, _ := strings.Cut(part, "=")
+			if trimCookieSpace(key) != name || !isCookieToken(name) {
+				continue
+			}
+			if len(val) > 1 && val[0] == '"' && val[len(val)-1] == '"' {
+				val = val[1 : len(val)-1]
+			}
+			if !isCookieValue(val) {
+				continue
+			}
+			return val, nil, true
+		}
+	}
+	return "", http.ErrNoCookie, true
+}
+
+func trimCookieSpace(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\t' || s[0] == '\n' || s[0] == '\r') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t' || s[len(s)-1] == '\n' || s[len(s)-1] == '\r') {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// isCookieToken reports whether s is a valid cookie name token, matching
+// the isToken check in net/http.
+func isCookieToken(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// isCookieValue reports whether every byte of s is a valid cookie-value
+// byte, matching validCookieValueByte in net/http.
+func isCookieValue(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c >= 0x7f || c == '"' || c == '\\' {
+			return false
+		}
+	}
+	return true
 }
 
 // Render writes the response headers and calls render.Render to render data.

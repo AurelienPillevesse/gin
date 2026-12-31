@@ -1266,6 +1266,71 @@ func TestContextGetCookie(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestContextCookieScanEquivalence compares Cookie against the previous
+// Request.Cookie based implementation over well-formed and malformed
+// Cookie headers.
+func TestContextCookieScanEquivalence(t *testing.T) {
+	headers := [][]string{
+		{"session=abc"},
+		{"theme=dark; session=abc123; lang=en"},
+		{`session="quoted"`},
+		{`session="a b"`},
+		{"session=a%20b"},
+		{"session=a+b"},
+		{"session=%zz"},
+		{"session="},
+		{"session"},
+		{"other=1;session=xyz"},
+		{" session = abc "},
+		{"session= abc"},
+		{"session=abc; session=def"},
+		{"bad name=1; session=ok"},
+		{"session=a b"},
+		{"session=a,b"},
+		{`session=a\b; session=ok`},
+		{"session=\"unterminated; session=ok"},
+		{"SESSION=abc"},
+		{"=abc; session=ok"},
+		{"session=abc;"},
+		{";;session=abc;;"},
+		{"session==abc"},
+		{"session=abc=def"},
+		{"session=\x7f; session=ok"},
+		{"session=caf\xc3\xa9; session=ok"},
+		{"theme=dark", "session=second-line"},
+		{"session=first", "session=second"},
+		{""},
+		{"   "},
+		{},
+	}
+	names := []string{"session", "theme", "missing", "", "bad name", " session "}
+	for _, lines := range headers {
+		for _, name := range names {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header["Cookie"] = lines
+			c := &Context{Request: req}
+			got, gotErr := c.Cookie(name)
+
+			want, wantErr := "", error(nil)
+			if cookie, err := req.Cookie(name); err != nil {
+				wantErr = err
+			} else {
+				want, _ = url.QueryUnescape(cookie.Value)
+			}
+			assert.Equal(t, want, got, "lines %q name %q", lines, name)
+			assert.Equal(t, wantErr, gotErr, "lines %q name %q", lines, name)
+		}
+	}
+
+	// A header with more parts than the net/http limit falls back to
+	// Request.Cookie, which reports no cookie.
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Cookie", "session=abc;"+strings.Repeat("a=1;", 3000))
+	c := &Context{Request: req}
+	_, err := c.Cookie("session")
+	assert.Equal(t, http.ErrNoCookie, err)
+}
+
 func TestContextBodyAllowedForStatus(t *testing.T) {
 	assert.False(t, bodyAllowedForStatus(http.StatusContinue))
 	assert.False(t, bodyAllowedForStatus(http.StatusProcessing))
