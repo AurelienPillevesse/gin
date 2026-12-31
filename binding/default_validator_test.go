@@ -191,7 +191,7 @@ func TestDefaultValidator(t *testing.T) {
 
 type noBindingTags struct {
 	Name string `json:"name" form:"name"`
-	Age  int    `json:"age" form:"age"`
+	Age  int    `json:"age"  form:"age"`
 	At   time.Time
 }
 
@@ -214,7 +214,7 @@ func TestDefaultValidatorSkipNoBindingTags(t *testing.T) {
 	type outerDash struct {
 		Inner nestedBindingTags `binding:"-"`
 	}
-	type outerUnexported struct{ inner nestedBindingTags }
+	type outerUnexported struct{ _ nestedBindingTags }
 	type embed struct{ nestedBindingTags }
 	type recursive struct {
 		Next *recursive

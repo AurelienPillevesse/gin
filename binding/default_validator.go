@@ -5,6 +5,7 @@
 package binding
 
 import (
+	"maps"
 	"reflect"
 	"strconv"
 	"strings"
@@ -115,9 +116,7 @@ func (v *defaultValidator) typeNeedsValidation(t reflect.Type) bool {
 		if cached, ok := (*old)[t]; ok {
 			return cached
 		}
-		for key, value := range *old {
-			cache[key] = value
-		}
+		maps.Copy(cache, *old)
 	}
 	cache[t] = need
 	v.needsValidation.Store(&cache)
@@ -140,8 +139,7 @@ func structNeedsValidation(t reflect.Type, seen map[reflect.Type]bool) bool {
 		return false
 	}
 	seen[t] = true
-	for i := range t.NumField() {
-		field := t.Field(i)
+	for field := range t.Fields() {
 		if field.PkgPath != "" && !field.Anonymous {
 			continue
 		}
