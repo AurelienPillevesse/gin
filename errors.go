@@ -7,6 +7,7 @@ package gin
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin/codec/json"
@@ -163,10 +164,20 @@ func (a errorMsgs) String() string {
 		return ""
 	}
 	var buffer strings.Builder
+	buffer.Grow(len(a) * 32)
 	for i, msg := range a {
-		fmt.Fprintf(&buffer, "Error #%02d: %s\n", i+1, msg.Err)
+		buffer.WriteString("Error #")
+		if i+1 < 10 {
+			buffer.WriteByte('0')
+		}
+		var num [20]byte
+		buffer.Write(strconv.AppendInt(num[:0], int64(i+1), 10))
+		buffer.WriteString(": ")
+		buffer.WriteString(msg.Err.Error())
+		buffer.WriteByte('\n')
 		if msg.Meta != nil {
-			fmt.Fprintf(&buffer, "     Meta: %v\n", msg.Meta)
+			buffer.WriteString("     Meta: ")
+			fmt.Fprintf(&buffer, "%v\n", msg.Meta)
 		}
 	}
 	return buffer.String()

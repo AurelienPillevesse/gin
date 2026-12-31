@@ -115,6 +115,19 @@ Error #03: third
 	assert.Empty(t, errs.String())
 }
 
+func TestErrorMsgsStringNumbering(t *testing.T) {
+	errs := make(errorMsgs, 0, 105)
+	for i := range 105 {
+		errs = append(errs, &Error{Err: fmt.Errorf("error %d", i+1)})
+	}
+	errs[0].Meta = 42
+	lines := errs.String()
+	assert.Contains(t, lines, "Error #01: error 1\n     Meta: 42\nError #02: error 2\n")
+	assert.Contains(t, lines, "Error #09: error 9\nError #10: error 10\n")
+	assert.Contains(t, lines, "Error #99: error 99\nError #100: error 100\n")
+	assert.True(t, len(lines) > 0 && lines[len(lines)-1] == '\n')
+}
+
 type TestErr string
 
 func (e TestErr) Error() string { return string(e) }
