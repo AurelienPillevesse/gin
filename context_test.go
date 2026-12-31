@@ -911,7 +911,8 @@ func TestContextQuery(t *testing.T) {
 func TestContextQueryScanEquivalence(t *testing.T) {
 	// Cases adapted from Symfony HttpFoundation HeaderUtilsTest::provideParseQuery
 	// and friends, checked against url.ParseQuery semantics.
-	raws := []string{"", "a=1", "a", "a=", "=v", "a=1&a=2", "a=1;b=2", "a=1&b=2;c=3&d=4",
+	raws := []string{
+		"", "a=1", "a", "a=", "=v", "a=1&a=2", "a=1;b=2", "a=1&b=2;c=3&d=4",
 		"a=%zz&a=2", "%zz=1&a=2", "a+b=c+d", "a%20b=c%20d", "a=1&&b=2&", "a==1",
 		"%61=1", "a=%2", "a=+", "[]=1&[]=2", "a=1&a=%zz&a=3", ";a=1", "a=1;",
 		"page=1&sort-by=price+asc&page=2&next_url=a%26b%3Dc&flag&0=zero",
@@ -921,13 +922,16 @@ func TestContextQueryScanEquivalence(t *testing.T) {
 		"a.b=A&a.b=B", "a.b[]=A", "a.b%5B%5D=A", "a=1;b=2&c=3",
 		"lang=xx;6c616e67=fr", "a[]=1;a[]=2&a[k]=3;b", "a=1;=x;;b=2",
 		"a=one%2526two&b=three", "a+b=one+two&b=three", "+", "%20", "%00",
-		"%00x", "+=x", "=x", "x=1"}
+		"%00x", "+=x", "=x", "x=1",
+	}
 	for _, raw := range raws {
 		want, _ := url.ParseQuery(raw)
-		for _, key := range []string{"a", "b", "c", "d", "", "a b", "[]", "missing",
+		for _, key := range []string{
+			"a", "b", "c", "d", "", "a b", "[]", "missing",
 			"page", "sort-by", "next_url", "flag", "0", "b.c", "d e", "a.b",
 			"a[b]", "a[b][c.d]", "a.b[]", "a[]", "a[k]", "lang", "6c616e67",
-			"f[%25][&][=][p.c]", " ", "\x00", "\x00x", "x"} {
+			"f[%25][&][=][p.c]", " ", "\x00", "\x00x", "x",
+		} {
 			c, _ := CreateTestContext(httptest.NewRecorder())
 			c.Request = &http.Request{URL: &url.URL{RawQuery: raw}}
 			values, ok := c.GetQueryArray(key)
