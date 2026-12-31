@@ -3391,7 +3391,7 @@ func TestContextRequestHeaderFastPath(t *testing.T) {
 	assert.Equal(t, "abc", c.GetHeader("X-Request-Id"))
 	// Non-canonical spellings still resolve through Header.Get.
 	assert.Equal(t, "abc", c.GetHeader("x-request-id"))
-	assert.Equal(t, "", c.GetHeader("X-Missing"))
+	assert.Empty(t, c.GetHeader("X-Missing"))
 	assert.Equal(t, "application/json", c.ContentType())
 
 	// A header stored under a non-canonical key is returned for that exact
@@ -3400,7 +3400,7 @@ func TestContextRequestHeaderFastPath(t *testing.T) {
 	assert.Equal(t, "direct", c.GetHeader("x-custom"))
 	// An empty value slice behaves like a missing header.
 	c.Request.Header["X-Empty"] = []string{}
-	assert.Equal(t, "", c.GetHeader("X-Empty"))
+	assert.Empty(t, c.GetHeader("X-Empty"))
 }
 
 func TestContextIsWebsocketFold(t *testing.T) {
@@ -3424,7 +3424,14 @@ func TestContextIsWebsocketFold(t *testing.T) {
 		c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
 		c.Request.Header.Set("Connection", tt.connection)
 		c.Request.Header.Set("Upgrade", tt.upgrade)
-		assert.Equal(t, tt.want, c.IsWebsocket(), "connection %q upgrade %q", tt.connection, tt.upgrade)
+		assert.Equal(
+			t,
+			tt.want,
+			c.IsWebsocket(),
+			"connection %q upgrade %q",
+			tt.connection,
+			tt.upgrade,
+		)
 	}
 }
 
