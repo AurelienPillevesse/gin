@@ -1235,7 +1235,7 @@ func (c *Context) SetCookieData(cookie *http.Cookie) {
 // If multiple cookies match the given name, only one cookie will
 // be returned.
 func (c *Context) Cookie(name string) (string, error) {
-	if val, err, ok := scanCookie(c.Request.Header["Cookie"], name); ok {
+	if val, ok, err := scanCookie(c.Request.Header["Cookie"], name); ok {
 		if err != nil {
 			return "", err
 		}
@@ -1259,9 +1259,9 @@ func (c *Context) Cookie(name string) (string, error) {
 // unquoted. The third result is false when the header holds more cookie
 // parts than the net/http limit, in which case the caller falls back to
 // Request.Cookie so the limit keeps applying.
-func scanCookie(lines []string, name string) (string, error, bool) {
+func scanCookie(lines []string, name string) (string, bool, error) {
 	if name == "" {
-		return "", http.ErrNoCookie, true
+		return "", true, http.ErrNoCookie
 	}
 	total := 0
 	for _, line := range lines {
@@ -1273,7 +1273,7 @@ func scanCookie(lines []string, name string) (string, error, bool) {
 			parts += strings.Count(line, ";")
 		}
 		if parts > 3000 {
-			return "", nil, false
+			return "", false, nil
 		}
 	}
 	for _, line := range lines {
@@ -1294,10 +1294,10 @@ func scanCookie(lines []string, name string) (string, error, bool) {
 			if !isCookieValue(val) {
 				continue
 			}
-			return val, nil, true
+			return val, true, nil
 		}
 	}
-	return "", http.ErrNoCookie, true
+	return "", true, http.ErrNoCookie
 }
 
 func trimCookieSpace(s string) string {
