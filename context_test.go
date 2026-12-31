@@ -3382,6 +3382,52 @@ func TestWebsocketsRequired(t *testing.T) {
 	assert.False(t, c.IsWebsocket())
 }
 
+func TestContextRequestHeaderFastPath(t *testing.T) {
+	c, _ := CreateTestContext(httptest.NewRecorder())
+	c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+	c.Request.Header.Set("X-Request-Id", "abc")
+	c.Request.Header.Set("Content-Type", "application/json; charset=utf-8")
+
+	assert.Equal(t, "abc", c.GetHeader("X-Request-Id"))
+	// Non-canonical spellings still resolve through Header.Get.
+	assert.Equal(t, "abc", c.GetHeader("x-request-id"))
+	assert.Equal(t, "", c.GetHeader("X-Missing"))
+	assert.Equal(t, "application/json", c.ContentType())
+
+	// A header stored under a non-canonical key is returned for that exact
+	// spelling.
+	c.Request.Header["x-custom"] = []string{"direct"}
+	assert.Equal(t, "direct", c.GetHeader("x-custom"))
+	// An empty value slice behaves like a missing header.
+	c.Request.Header["X-Empty"] = []string{}
+	assert.Equal(t, "", c.GetHeader("X-Empty"))
+}
+
+func TestContextIsWebsocketFold(t *testing.T) {
+	tests := []struct {
+		connection string
+		upgrade    string
+		want       bool
+	}{
+		{"Upgrade", "websocket", true},
+		{"keep-alive, Upgrade", "websocket", true},
+		{"UPGRADE", "WebSocket", true},
+		// Current substring semantics are preserved.
+		{"notupgrade", "websocket", true},
+		{"keep-alive", "websocket", false},
+		{"Upgrade", "h2c", false},
+		{"", "websocket", false},
+		{"Upgrade", "", false},
+	}
+	for _, tt := range tests {
+		c, _ := CreateTestContext(httptest.NewRecorder())
+		c.Request, _ = http.NewRequest(http.MethodGet, "/", nil)
+		c.Request.Header.Set("Connection", tt.connection)
+		c.Request.Header.Set("Upgrade", tt.upgrade)
+		assert.Equal(t, tt.want, c.IsWebsocket(), "connection %q upgrade %q", tt.connection, tt.upgrade)
+	}
+}
+
 func TestContextScheme(t *testing.T) {
 	// TLS connection takes highest priority.
 	c, _ := CreateTestContext(httptest.NewRecorder())

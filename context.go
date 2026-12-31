@@ -1062,9 +1062,29 @@ func (c *Context) ContentType() string {
 // IsWebsocket returns true if the request headers indicate that a websocket
 // handshake is being initiated by the client.
 func (c *Context) IsWebsocket() bool {
-	if strings.Contains(strings.ToLower(c.requestHeader("Connection")), "upgrade") &&
-		strings.EqualFold(c.requestHeader("Upgrade"), "websocket") {
-		return true
+	return containsFold(c.requestHeader("Connection"), "upgrade") &&
+		strings.EqualFold(c.requestHeader("Upgrade"), "websocket")
+}
+
+// containsFold reports whether s contains substr, folding ASCII case.
+// substr must be lowercase ASCII. It avoids the allocation of
+// strings.Contains(strings.ToLower(s), substr).
+func containsFold(s, substr string) bool {
+	for i := 0; i+len(substr) <= len(s); i++ {
+		j := 0
+		for j < len(substr) {
+			c := s[i+j]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != substr[j] {
+				break
+			}
+			j++
+		}
+		if j == len(substr) {
+			return true
+		}
 	}
 	return false
 }
@@ -1135,6 +1155,15 @@ func normalizeScheme(scheme string) string {
 }
 
 func (c *Context) requestHeader(key string) string {
+	// Fast path for the canonical key form stored by net/http: avoids
+	// CanonicalMIMEHeaderKey scanning the key on every lookup. A miss
+	// falls back to Header.Get, which canonicalizes non-canonical keys.
+	if values, ok := c.Request.Header[key]; ok {
+		if len(values) > 0 {
+			return values[0]
+		}
+		return ""
+	}
 	return c.Request.Header.Get(key)
 }
 
